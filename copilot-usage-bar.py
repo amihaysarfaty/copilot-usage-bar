@@ -158,6 +158,8 @@ def _get_json(cookie):
                 raise RuntimeError("Not JSON - session expired?")
             return json.load(r)
     except urllib.error.HTTPError as e:
+        if e.code in (401, 403, 404):
+            raise RuntimeError(f"Session invalid or expired (HTTP {e.code})")
         raise RuntimeError(f"HTTP {e.code}")
     except urllib.error.URLError as e:
         raise ConnectionError(f"Network: {e.reason}")

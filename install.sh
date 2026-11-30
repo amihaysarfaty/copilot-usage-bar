@@ -90,9 +90,10 @@ EOF
 
     if [ "$want_cookies" = y ]; then
         say "Installing browser-cookie3"
-        "$PY" -m pip install --user --quiet browser-cookie3 2>/dev/null \
-            || "$PY" -m pip install --user --quiet --break-system-packages browser-cookie3 \
-            || warn "browser-cookie3 install failed; you can paste your cookie instead."
+        local pipargs=(install --user --quiet --no-warn-script-location browser-cookie3)
+        "$PY" -m pip "${pipargs[@]}" >/dev/null 2>&1 \
+            || "$PY" -m pip "${pipargs[@]}" --break-system-packages >/dev/null 2>&1 \
+            || warn "browser-cookie3 install failed (try: $PY -m pip install --user browser-cookie3); you can paste your cookie instead."
     fi
 }
 
