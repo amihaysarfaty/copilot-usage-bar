@@ -17,6 +17,7 @@ Dot color reflects pace (used% vs. expected% for elapsed workdays):
 """
 import json
 import os
+import subprocess
 import sys
 import threading
 import urllib.request
@@ -32,7 +33,7 @@ try:
 except (ValueError, ImportError):
     gi.require_version("AppIndicator3", "0.1")
     from gi.repository import AppIndicator3 as AppIndicator
-from gi.repository import Gtk, GLib
+from gi.repository import Gtk, GLib, Gio
 
 APP_ID = "copilot-usage-bar"
 DATA_URL = "https://github.com/github-copilot/chat/deferred_payload.json"
@@ -54,7 +55,10 @@ DEFAULT_CONFIG = {
     "cookie": "",
     "browser": "auto",
     "workdays": ["sun", "mon", "tue", "wed", "thu"],
+    "watchdog_sec": 30,     # 0 disables; re-launches the app if the top-bar icon vanished
 }
+WATCHER = ("org.kde.StatusNotifierWatcher", "/StatusNotifierWatcher")
+WATCHDOG_STRIKES = 2        # consecutive "not registered" checks before restarting
 # "auto" tries these (browser-cookie3 loader names) until one has a working GitHub session
 AUTO_BROWSERS = ["chrome", "brave", "firefox", "edge", "chromium", "vivaldi", "opera", "librewolf"]
 
@@ -249,6 +253,18 @@ def cycle_bounds(reset_utc):
     return start, end
 
 
+def open_config():
+    """Open the config in the default text editor (a browser would otherwise grab .json)."""
+    load_config()                               # make sure the file exists
+    try:
+        app = Gio.AppInfo.get_default_for_type("text/plain", False)
+        if app and app.launch([Gio.File.new_for_path(CONFIG_FILE)], None):
+            return
+    except Exception as e:
+        print(f"open config via default editor failed: {e}", file=sys.stderr)
+    subprocess.Popen(["xdg-open", CONFIG_FILE])
+
+
 # ---------------- app ----------------
 class App:
     def __init__(self):
@@ -270,9 +286,11 @@ class App:
             self.ind.set_icon_full(ICON_NAME, "Copilot")
         self.ind.set_status(AppIndicator.IndicatorStatus.ACTIVE)
         self.ind.set_label("…", "100% ⚠")
+        self.strikes = 0
         self.build_menu()
         self.refresh()
         self.schedule()
+        self.start_watchdog()
 
     # ----- menu -----
     def build_menu(self):
@@ -310,7 +328,7 @@ class App:
         o.connect("activate", lambda *_: webbrowser.open(SETTINGS_URL))
         m.append(o)
         c = Gtk.MenuItem(label="Open config file")
-        c.connect("activate", lambda *_: webbrowser.open(f"file://{CONFIG_FILE}"))
+        c.connect("activate", lambda *_: open_config())
         m.append(c)
 
         m.append(Gtk.SeparatorMenuItem())
@@ -325,6 +343,38 @@ class App:
             self.cfg["interval_min"] = mins
             save_config(self.cfg)
             self.schedule()
+
+    # ----- watchdog -----
+    def start_watchdog(self):
+        try:
+            secs = int(self.cfg.get("watchdog_sec", 0))
+        except (TypeError, ValueError):
+            secs = 0
+        if secs > 0:
+            GLib.timeout_add_seconds(max(5, secs), self._watchdog)
+
+    def _watchdog(self):
+        """Restart the process when the tray watcher is up but our item isn't registered."""
+        try:
+            conn = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+            if conn.call_sync("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus",
+                              "NameHasOwner", GLib.Variant("(s)", (WATCHER[0],)),
+                              None, Gio.DBusCallFlags.NONE, 3000, None).unpack()[0]:
+                res = conn.call_sync(WATCHER[0], WATCHER[1], "org.freedesktop.DBus.Properties", "Get",
+                                     GLib.Variant("(ss)", (WATCHER[0], "RegisteredStatusNotifierItems")),
+                                     None, Gio.DBusCallFlags.NONE, 3000, None)
+                items = res.unpack()[0]
+                mine = any(i.startswith(conn.get_unique_name() + "/") for i in items)
+                self.strikes = 0 if mine else self.strikes + 1
+            else:
+                self.strikes = 0                # no tray yet; nothing to register with
+        except Exception as e:
+            print(f"watchdog check failed: {e}", file=sys.stderr)
+            return True
+        if self.strikes >= WATCHDOG_STRIKES:
+            print("watchdog: indicator not registered, restarting", file=sys.stderr)
+            os.execv(sys.executable, [sys.executable] + sys.argv)
+        return True
 
     # ----- timing -----
     def schedule(self):

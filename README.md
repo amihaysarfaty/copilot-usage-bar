@@ -68,7 +68,8 @@ The config file is `~/.config/copilot-usage/config.json`. You can also open it f
   "interval_min": 5,
   "cookie": "",
   "browser": "auto",
-  "workdays": ["sun", "mon", "tue", "wed", "thu"]
+  "workdays": ["sun", "mon", "tue", "wed", "thu"],
+  "watchdog_sec": 30
 }
 ```
 
@@ -78,6 +79,7 @@ The config file is `~/.config/copilot-usage/config.json`. You can also open it f
 | `cookie` | Manual `user_session` cookie, used when no browser session works |
 | `browser` | `auto` tries all supported browsers. You can also name one: `chrome`, `brave`, `firefox`, `edge`, `chromium`, `vivaldi`, `opera`, `librewolf`. |
 | `workdays` | Days counted for pace and per-day math. For example `["mon","tue","wed","thu","fri"]`. |
+| `watchdog_sec` | Seconds between checks that the top-bar icon is registered; the app restarts itself if it vanished. `0` disables it. |
 
 Restart the app after editing the config: click **Quit**, then run `/usr/bin/python3 ~/.local/bin/copilot-usage-bar.py &`, or log out and back in.
 
