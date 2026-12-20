@@ -364,7 +364,9 @@ class App:
                                      GLib.Variant("(ss)", (WATCHER[0], "RegisteredStatusNotifierItems")),
                                      None, Gio.DBusCallFlags.NONE, 3000, None)
                 items = res.unpack()[0]
-                mine = any(i.startswith(conn.get_unique_name() + "/") for i in items)
+                me = conn.get_unique_name()
+                # Watchers report items as "<bus-name>@<path>" (GNOME) or "<bus-name>/<path>"
+                mine = any(i == me or i.startswith((me + "@", me + "/")) for i in items)
                 self.strikes = 0 if mine else self.strikes + 1
             else:
                 self.strikes = 0                # no tray yet; nothing to register with
